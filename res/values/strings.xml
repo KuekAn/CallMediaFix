@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Call Media Fix</string>
+    <string name="tile_keys">Media vol keys</string>
+    <string name="tile_hold">Hold media vol</string>
+    <string name="tile_guard">Guard call vol</string>
+    <string name="service_desc">During a call, while media is playing, the volume buttons change media volume instead of call volume. Also stops media volume dropping on its own, and stops call volume being pushed down while media plays (Android limits media to the call volume during a call). Reads only the volume buttons.</string>
+</resources>
