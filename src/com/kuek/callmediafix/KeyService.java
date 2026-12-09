@@ -2,8 +2,6 @@ package com.kuek.callmediafix;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -18,6 +16,10 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
+import com.kuek.callmediafix.kit.DebugLog;
+import com.kuek.callmediafix.kit.KeepAliveService;
+import com.kuek.callmediafix.kit.Kit;
+
 /**
  * During a call (MODE_IN_CALL / MODE_IN_COMMUNICATION):
  *  - volume keys change media volume while media is playing (or played in the last few seconds);
@@ -29,8 +31,6 @@ import android.view.accessibility.AccessibilityEvent;
 public class KeyService extends AccessibilityService {
     static volatile KeyService instance;
 
-    private static final String CH = "status";
-    private static final int NOTIF_ID = 1;
     private static final long RECENT_MEDIA_MS = 15_000;
     private static final long SELF_MUSIC_MS = 500;
     private static final long SELF_VOICE_MS = 1_500;
@@ -119,7 +119,14 @@ public class KeyService extends AccessibilityService {
         else registerReceiver(volReceiver, f);
         log("service connected, mode=" + am.getMode());
         if (inCall()) onCallStart();
+        Kit.onServiceConnected(this);
         refreshNotification();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        Kit.onServiceUnbind(this);
+        return super.onUnbind(intent);
     }
 
     @Override
@@ -129,8 +136,8 @@ public class KeyService extends AccessibilityService {
         h.removeCallbacks(poll);
         try { unregisterReceiver(volReceiver); } catch (RuntimeException ignored) {}
         if (am != null) am.removeOnModeChangedListener(modeListener);
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.cancel(NOTIF_ID);
+        Kit.onServiceDestroyed(this);
+        KeepAliveService.refresh(this);
         super.onDestroy();
     }
 
@@ -279,34 +286,33 @@ public class KeyService extends AccessibilityService {
     }
 
     // ---- notification ----
+    // The toggles live on the keep-alive kit's notification (see decorate), so there
+    // is one ongoing notification instead of two.
 
-    private Notification.Action action(String key, String label) {
-        boolean on = Prefs.get(this, key);
-        Intent i = new Intent(this, ToggleReceiver.class).putExtra("key", key);
-        PendingIntent pi = PendingIntent.getBroadcast(this, key.hashCode(), i,
+    private static Notification.Action action(Context c, String key, String label) {
+        boolean on = Prefs.get(c, key);
+        Intent i = new Intent(c, ToggleReceiver.class).putExtra("key", key);
+        PendingIntent pi = PendingIntent.getBroadcast(c, key.hashCode(), i,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_tile),
+        return new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_tile),
                 label + ": " + (on ? "ON" : "OFF"), pi).build();
     }
 
-    void refreshNotification() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH, "Status and toggles",
-                NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        boolean call = inCall();
-        Notification n = new Notification.Builder(this, CH)
-                .setSmallIcon(R.drawable.ic_tile)
-                .setContentTitle(call ? "In call: media fixes active" : "Call Media Fix")
+    /** Kit.NotificationDecorator: title plus the three toggle buttons. */
+    static void decorate(Context c, Notification.Builder b) {
+        KeyService s = instance;
+        boolean call = s != null && s.inCall();
+        b.setSmallIcon(R.drawable.ic_tile)
+                .setContentTitle(call ? "In call: media fixes active"
+                        : s == null ? "Call Media Fix: service off" : "Call Media Fix")
                 .setContentText("Tap a button to toggle")
-                .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setContentIntent(open)
-                .addAction(action(Prefs.KEYS, "Keys to media"))
-                .addAction(action(Prefs.HOLD, "Hold media"))
-                .addAction(action(Prefs.GUARD, "Guard call"))
-                .build();
-        nm.notify(NOTIF_ID, n);
+                .addAction(action(c, Prefs.KEYS, "Keys to media"))
+                .addAction(action(c, Prefs.HOLD, "Hold media"))
+                .addAction(action(c, Prefs.GUARD, "Guard call"));
+    }
+
+    void refreshNotification() {
+        KeepAliveService.refresh(this);
     }
 }

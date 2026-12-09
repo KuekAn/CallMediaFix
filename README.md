@@ -23,31 +23,43 @@ While a call is active (`MODE_IN_CALL` / `MODE_IN_COMMUNICATION`):
 
 Each toggle is available in the app, in Quick Settings tiles and as buttons on the ongoing notification.
 
-The app also has:
-- A debug log on the main screen. Some builds (Honor) drop app log lines from logcat, so the
-  log is kept in the app's own storage.
-- Shortcuts to the settings that stop the service being killed: battery optimisation,
-  Honor "App launch", app info, notification settings and the app's accessibility page.
+The toggles are also buttons on the app's ongoing notification.
+
+### Staying alive (1.2)
+
+The service is kept running by the same keep-alive kit as the author's other tablet apps:
+
+- a foreground service with a silent notification, so HONOR/Huawei power managers don't treat the app as empty and force-stop it;
+- a 60 s check plus a watchdog alarm, and a restart on boot, on app update and whenever the process starts;
+- self re-arm: after a force-stop Android leaves the service listed as enabled but never binds it again. With `WRITE_SECURE_SETTINGS` (granted once over adb) the app removes and re-adds its entry, which makes Android bind it. If you switch the service off yourself, it stays off.
+
+The main screen has a **Keep running** section with a check for each of these, and shortcuts to battery optimisation, notification settings and Honor/Huawei **App launch**.
+
+**Show log** (in the ⋮ menu) shows the app's debug log. HONOR builds drop app log lines from logcat, so the log is kept in the app's own storage.
 
 ## Install
 
-1. Install the APK from Releases.
-2. Open the app and tap **Accessibility: Call Media Fix**, then turn the service on.
-3. Under **Keep the service running**, allow unrestricted battery use. On Honor/Huawei, open
-   **App launch** and set the app to *Manage manually* with all switches on.
+1. Install the APK.
+2. Open the app and tap **Open accessibility settings**, then turn the service on.
+3. Optional but recommended, once over USB:
+   `adb shell pm grant com.kuek.callmediafix android.permission.WRITE_SECURE_SETTINGS`
+   so the app can restart its own service after the system kills it.
+4. Under **Keep running**, turn off battery optimisation, and on Honor/Huawei set the app to
+   *Manage manually* in **App launch** with all switches on.
 
 ## Build
 
-No Gradle or Kotlin needed, only the Android SDK (build-tools 36.1.0, platform android-36)
-and JDK 11 or newer. From Git Bash:
+No Gradle or Kotlin needed, only an Android SDK (any build-tools, platform 35 or newer) and JDK 17.
+From Git Bash:
 
 ```bash
-bash build.sh
+bash build.sh        # -> build/CallMediaFix-<version>.apk
 ```
 
-The script compiles resources with aapt2, compiles Java with javac, dexes with d8, then
-zipaligns and signs with a local keystore (`keystore/`, created the first time and not committed).
-Edit `SDK` at the top of `build.sh` if your SDK lives elsewhere.
+The SDK is taken from `$ANDROID_HOME` (else `~/.androidtools/sdk`), the JDK from `$JAVA_HOME`
+(else `~/.androidtools/jdk-*`). The script compiles resources with aapt2, Java with javac, dexes
+with d8, then zipaligns and signs with a local keystore (`keystore/`, created on the first build
+and not committed). The shared keep-alive/log code is in `src/com/kuek/callmediafix/kit/`.
 
 ## Notes
 

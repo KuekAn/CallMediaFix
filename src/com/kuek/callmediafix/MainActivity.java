@@ -1,17 +1,11 @@
 package com.kuek.callmediafix;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.ComponentName;
-import android.content.Intent;
 import android.graphics.Typeface;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -19,21 +13,18 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
+
+import com.kuek.callmediafix.kit.KitUi;
 
 public class MainActivity extends Activity {
-    private static final String HONOR_SM = "com.hihonor.systemmanager";
-
     private LinearLayout root;
-    private TextView status;
     private TextView now;
-    private TextView battery;
     private TextView floorLabel;
-    private TextView logView;
     private Switch keys;
     private Switch hold;
     private Switch guard;
     private SeekBar floor;
+    private KitUi.Section keepRunning;
     private int pad;
 
     @Override
@@ -49,8 +40,6 @@ public class MainActivity extends Activity {
         scroll.addView(root);
         setContentView(scroll);
 
-        status = text("");
-        status.setTypeface(Typeface.DEFAULT_BOLD);
         now = text("");
         button("Refresh", v -> refresh());
 
@@ -76,27 +65,7 @@ public class MainActivity extends Activity {
                 + "makes media quiet even at full media volume. The guard puts call volume back if it is "
                 + "lowered while media plays; the minimum raises it to at least that level.");
 
-        header("Keep the service running");
-        battery = text("");
-        button("Battery optimisation: allow unrestricted", v -> openBattery());
-        button("Honor App launch (set Manage manually, all on)", v -> openAppLaunch());
-        button("App info (battery, permissions)", v -> openAppInfo());
-        button("Notification settings (keep status notification on)", v -> openNotifications());
-        button("Accessibility: Call Media Fix", v -> openAccessibility());
-        small("Also lock the app in Recents: open Recents, swipe down on the Call Media Fix card "
-                + "(or tap its lock icon) so the cleanup button skips it.");
-
-        header("Debug log (newest first)");
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(smallButton("Refresh", v -> refreshLog()));
-        row.addView(smallButton("Copy", v -> copyLog()));
-        row.addView(smallButton("Clear", v -> { DebugLog.clear(this); refreshLog(); }));
-        root.addView(row);
-        logView = text("");
-        logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextSize(11);
-        logView.setTextIsSelectable(true);
+        keepRunning = KitUi.addKeepRunning(this, root);
     }
 
     @Override
@@ -105,9 +74,18 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    @Override
+    public boolean onCreateOptionsMenu(Menu m) {
+        KitUi.addMenu(m);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        return KitUi.onMenu(this, item) || super.onOptionsItemSelected(item);
+    }
+
     private void refresh() {
-        status.setText(KeyService.instance != null ? "Service: running"
-                : "Service: OFF. Enable Call Media Fix in Accessibility.");
         AudioManager am = getSystemService(AudioManager.class);
         int mode = am.getMode();
         String m = mode == AudioManager.MODE_IN_CALL ? "phone call"
@@ -123,85 +101,11 @@ public class MainActivity extends Activity {
         int f = Prefs.floor(this);
         floor.setProgress(f);
         showFloor(f);
-        PowerManager pm = getSystemService(PowerManager.class);
-        battery.setText(pm.isIgnoringBatteryOptimizations(getPackageName())
-                ? "Battery optimisation: off for this app (good)"
-                : "Battery optimisation: ON for this app (may be killed)");
-        refreshLog();
+        keepRunning.refresh();
     }
 
     private void showFloor(int p) {
         floorLabel.setText("Minimum call volume while media plays: " + (p == 0 ? "off" : String.valueOf(p)));
-    }
-
-    private void refreshLog() {
-        logView.setText(DebugLog.read(this, 300));
-    }
-
-    private void copyLog() {
-        ClipboardManager cm = getSystemService(ClipboardManager.class);
-        cm.setPrimaryClip(ClipData.newPlainText("Call Media Fix log", DebugLog.read(this, 2000)));
-        Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
-    }
-
-    // ---- settings shortcuts ----
-
-    private boolean tryStart(Intent i) {
-        try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return true;
-        } catch (ActivityNotFoundException | SecurityException e) {
-            DebugLog.add(this, "settings intent failed: " + i + " " + e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    private Uri pkgUri() {
-        return Uri.parse("package:" + getPackageName());
-    }
-
-    private void openBattery() {
-        PowerManager pm = getSystemService(PowerManager.class);
-        if (!pm.isIgnoringBatteryOptimizations(getPackageName())
-                && tryStart(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()))) return;
-        if (tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) return;
-        openAppInfo();
-    }
-
-    private void openAppLaunch() {
-        Intent[] tries = {
-            new Intent().setComponent(new ComponentName(HONOR_SM,
-                    HONOR_SM + ".startupmgr.ui.StartupNormalAppListActivity")),
-            new Intent().setComponent(new ComponentName(HONOR_SM,
-                    HONOR_SM + ".appcontrol.activity.StartupAppControlActivity")),
-            new Intent("hihonor.intent.action.HSM_STARTUPAPP_MANAGER"),
-            new Intent("hihonor.intent.action.POWER_MANAGER"),
-        };
-        for (Intent i : tries) {
-            if (tryStart(i)) {
-                Toast.makeText(this, "Find Call Media Fix, turn off auto-manage, enable all three",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-        }
-        Toast.makeText(this, "Honor App launch page not found, opening App info", Toast.LENGTH_SHORT).show();
-        openAppInfo();
-    }
-
-    private void openAppInfo() {
-        tryStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
-    }
-
-    private void openNotifications() {
-        if (!tryStart(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()))) openAppInfo();
-    }
-
-    private void openAccessibility() {
-        Intent d = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
-                .putExtra(Intent.EXTRA_COMPONENT_NAME,
-                        new ComponentName(this, KeyService.class).flattenToString());
-        if (!tryStart(d)) tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
 
     // ---- view helpers ----
@@ -233,14 +137,6 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setOnClickListener(l);
         root.addView(b);
-    }
-
-    private Button smallButton(String s, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        return b;
     }
 
     private Switch toggle(String s, String key) {

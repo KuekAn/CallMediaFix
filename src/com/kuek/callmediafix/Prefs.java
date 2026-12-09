@@ -48,6 +48,6 @@ final class Prefs {
         TileService.requestListeningState(c, new ComponentName(c, HoldTile.class));
         TileService.requestListeningState(c, new ComponentName(c, GuardTile.class));
         KeyService s = KeyService.instance;
-        if (s != null) s.refreshNotification();
+        com.kuek.callmediafix.kit.KeepAliveService.refresh(c);
     }
 }
